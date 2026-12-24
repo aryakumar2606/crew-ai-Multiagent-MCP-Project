@@ -1,5 +1,7 @@
 # Multi-Agent Analytics Assistant
 
+[Live demo](https://crew-ai-multiagent-mcp-project--talk-to-your-data.streamlit.app/)
+
 Upload a CSV or open the included sales example. Explore its columns, missing
 values, duplicates and numeric distributions. Choose a business domain and
 enter an ML objective for recommendations. Download the analytics report from
