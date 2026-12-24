@@ -7,5 +7,4 @@ mcp = FastMCP("Analytics MCP Server")
 register_tools(mcp)
 
 if __name__ == "__main__":
-    print("Starting MCP Server...")
     mcp.run()

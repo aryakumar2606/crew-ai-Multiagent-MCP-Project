@@ -43,4 +43,4 @@ def register_tools(mcp):
     ]
 
     for tool in tools:
-        mcp.tool()(tool)
+        mcp.tool()(tool.func)

@@ -17,7 +17,7 @@ supervisor_agent:
   description: >
     Manages the crew and delegates work to specialist agents using CrewAI delegation.
   allow_delegation: true
-  verbose: true
+  verbose: false
   max_iter: 8
   max_retry_limit: 2
 
@@ -35,7 +35,7 @@ data_scientist_agent:
   description: >
     Handles ML, AI, statistics, experimentation, forecasting, GenAI, and model strategy.
   allow_delegation: false
-  verbose: true
+  verbose: false
   max_iter: 5
   max_retry_limit: 2
 
@@ -53,6 +53,6 @@ data_analyst_agent:
   description: >
     Handles SQL, dashboards, EDA, KPI reporting, Excel, BI, and business analytics.
   allow_delegation: false
-  verbose: true
+  verbose: false
   max_iter: 5
   max_retry_limit: 2

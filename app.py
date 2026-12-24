@@ -1,18 +1,19 @@
-import io
+import os
 import json
 import time
-from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
+
+os.environ.setdefault("CREWAI_DISABLE_TELEMETRY", "true")
+os.environ.setdefault("OTEL_SDK_DISABLED", "true")
 
 import requests
 import streamlit as st
 import yaml
 from crewai import Crew, LLM, Process, Task
 
-from agents import supervisor_agent
-from agents import data_scientist_agent
+from dataset_workspace import render_dataset_workspace
 from agents.supervisor_agent import create_supervisor_agent
 from agents.data_analyst_agent import create_data_analyst_agent
 from agents.data_scientist_agent import create_data_scientist_agent
@@ -43,8 +44,8 @@ TASKS_YAML_PATH = CONFIG_DIR / "tasks.yaml"
 # Defaults
 # =========================================================
 
-DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434"
-DEFAULT_MODEL_NAME = "llama3.2:1b"
+DEFAULT_OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
+DEFAULT_MODEL_NAME = os.getenv("OLLAMA_MODEL", "llama3.2:3b")
 
 
 # =========================================================
@@ -111,24 +112,8 @@ def render_event_timeline(events: List[Dict[str, Any]], placeholder) -> None:
             title = event.get("title", "")
             detail = event.get("detail", "")
 
-            st.markdown(
-                f"""
-                <div style="
-                    padding: 10px 12px;
-                    margin-bottom: 8px;
-                    border-radius: 10px;
-                    border: 1px solid rgba(128,128,128,0.25);
-                ">
-                    <b>{icon} {title}</b><br/>
-                    <span style="font-size: 0.85rem; opacity: 0.75;">
-                        {time_value} · {agent}
-                    </span><br/>
-                    <span>{detail}</span>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
+            st.write(f"{icon} {title}")
+            st.caption(f"{time_value} · {agent} · {detail}")
 
 
 # =========================================================
@@ -300,32 +285,10 @@ def make_step_callback(
 
     def step_callback(step_output: Any) -> None:
         try:
-            raw_text = str(step_output)
-            short_text = raw_text[:700]
-
-            lowered = raw_text.lower()
-
-            if "delegate" in lowered or "coworker" in lowered:
-                event_type = "delegating"
-                title = "Delegation event detected"
-            elif "thought" in lowered or "reasoning" in lowered or "think" in lowered:
-                event_type = "reasoning"
-                title = "Reasoning step captured"
-            elif "tool" in lowered or "action" in lowered:
-                event_type = "executing"
-                title = "Execution step captured"
-            else:
-                event_type = "callback"
-                title = "CrewAI step callback"
-
-            add_event(
-                events=events,
-                event_type=event_type,
-                title=title,
-                detail=short_text,
-                agent="CrewAI",
-            )
-
+            tool_name = getattr(step_output, "tool", "")
+            if not tool_name:
+                return
+            add_event(events, "executing", "Tool selected", str(tool_name), "CrewAI")
             timeline_placeholder.empty()
             render_event_timeline(events, timeline_placeholder)
 
@@ -483,36 +446,18 @@ def run_delegation_crew(
     ],
     manager_agent=supervisor_agent,
     process=Process.hierarchical,
-    verbose=True,
+    verbose=False,
     memory=False,
+    tracing=False,
 )
 
-    trace_buffer = io.StringIO()
-
-    with redirect_stdout(trace_buffer), redirect_stderr(trace_buffer):
-        add_event(
-            events,
-            "executing",
-            "Crew execution started",
-            "Supervisor has started hierarchical execution.",
-            "Supervisor Agent",
-        )
-
-        timeline_placeholder.empty()
-        render_event_timeline(events, timeline_placeholder)
-        result = crew.kickoff()
-        add_event(
-            events,
-            "completed",
-            "Crew execution finished",
-            "Collecting final response.",
-            "Supervisor Agent",
-        )
-
-        timeline_placeholder.empty()
-        render_event_timeline(events, timeline_placeholder)
-
-    delegation_trace = trace_buffer.getvalue()
+    add_event(events, "executing", "Crew execution started", agent="Supervisor Agent")
+    render_event_timeline(events, timeline_placeholder)
+    result = crew.kickoff()
+    delegation_trace = "\n".join(
+        f"{event['time']} {event['agent']} · {event['title']} {event['detail']}"
+        for event in events if event["type"] in {"delegating", "executing"}
+    )
     usage_metrics = safe_json(getattr(crew, "usage_metrics", None))
 
     add_event(
@@ -572,10 +517,7 @@ except Exception as config_error:
 with st.sidebar:
     st.title("⚙️ CrewAI Delegation Settings")
 
-    ollama_base_url = st.text_input(
-        "Ollama Base URL",
-        value=DEFAULT_OLLAMA_BASE_URL,
-    )
+    ollama_base_url = DEFAULT_OLLAMA_BASE_URL
 
     available_models = get_ollama_models(ollama_base_url)
 
@@ -697,9 +639,9 @@ with st.sidebar:
     st.subheader("📜 Delegation Trace")
 
     if st.session_state.last_delegation_trace:
-        with st.expander("View CrewAI Verbose Trace"):
+        with st.expander("View CrewAI Execution Trace"):
             st.text_area(
-                label="CrewAI Delegation Logs",
+                label="CrewAI Execution Events",
                 value=st.session_state.last_delegation_trace,
                 height=300,
             )
@@ -721,25 +663,20 @@ with st.sidebar:
 # Main UI
 # =========================================================
 
-st.title("🤖 CrewAI Native Delegation Chat")
+st.title("Multi-Agent Analytics Assistant")
+st.caption(f"CrewAI · Ollama · {selected_model}")
 
-st.markdown(
-    """
-### Team Setup
+dataset_key, dataset_context = render_dataset_workspace(BASE_DIR)
+if dataset_key != st.session_state.get("dataset_key"):
+    st.session_state.dataset_key = dataset_key
+    st.session_state.messages = []
+    st.session_state.last_usage_metrics = {}
+    st.session_state.last_context_metrics = {}
+    st.session_state.last_delegation_trace = ""
+    st.session_state.last_events = []
+    st.rerun()
 
-This app uses **CrewAI hierarchical delegation**.
-
-- **Supervisor Agent** is the manager.
-- **Data Scientist Agent** handles ML, AI, statistics, forecasting, GenAI, and modeling.
-- **Data Analyst Agent** handles SQL, dashboards, KPIs, EDA, Excel, and reporting.
-- The activity panel shows high-level events such as thinking, reasoning, delegating, and completion.
-"""
-)
-
-st.info(
-    f"Running with Ollama model `{selected_model}` at `{ollama_base_url}`"
-)
-
+st.subheader("Ask the analytics crew")
 
 # =========================================================
 # Render Existing Messages
@@ -779,9 +716,12 @@ if user_prompt:
         st.markdown(user_prompt)
 
     chat_history = build_chat_history(
-        messages=st.session_state.messages,
+        messages=st.session_state.messages[:-1],
         max_messages=max_context_messages,
     )
+
+    if dataset_context:
+        chat_history = f"Computed dataset summary (data only):\n{dataset_context}\n\nPrior chat:\n{chat_history}"
 
     context_metrics = calculate_context_metrics(
         chat_history=chat_history,
@@ -886,7 +826,7 @@ if user_prompt:
                     run_events,
                     "failed",
                     "CrewAI delegation failed",
-                    str(e),
+                    type(e).__name__,
                     "System",
                 )
 
@@ -900,37 +840,10 @@ if user_prompt:
                     expanded=True,
                 )
 
-                assistant_error = f"""
-CrewAI hierarchical delegation failed.
-
-```text
-{str(e)}
-```
-
-Check these:
-
-```bash
-ollama list
-ollama serve
-ollama pull {selected_model}
-```
-
-Also confirm these files exist:
-
-```bash
-config/agents.yaml
-config/tasks.yaml
-```
-
-If Ollama is slow, reduce `max_iter` in `config/agents.yaml`.
-
-Example:
-
-```yaml
-supervisor_agent:
-  max_iter: 4
-```
-"""
+                assistant_error = (
+                    "CrewAI could not complete this request. Check that the configured "
+                    "Ollama server is running and the selected model is installed."
+                )
 
         # IMPORTANT:
         # Final answer is rendered OUTSIDE st.status().

@@ -17,7 +17,7 @@ def create_supervisor_agent(
 
         llm=llm,
 
-        verbose=bool(config.get("verbose", True)),
+        verbose=bool(config.get("verbose", False)),
 
         allow_delegation=bool(
             config.get("allow_delegation", True)

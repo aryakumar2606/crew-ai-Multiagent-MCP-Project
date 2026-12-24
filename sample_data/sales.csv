@@ -1,0 +1,9 @@
+order_date,region,product,units,revenue
+2025-01-03,North,Notebook,12,96
+2025-01-09,South,Pen,30,60
+2025-01-14,West,Notebook,10,80
+2025-02-02,North,Pen,25,50
+2025-02-10,South,Notebook,15,120
+2025-02-16,West,Pen,18,36
+2025-03-05,North,Notebook,20,160
+2025-03-12,South,Pen,32,64

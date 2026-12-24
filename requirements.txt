@@ -1,0 +1,7 @@
+crewai[litellm]==1.15.1
+mcp==1.26.0
+pandas==2.3.3
+plotly==6.8.0
+PyYAML==6.0.3
+requests==2.34.2
+streamlit==1.58.0
